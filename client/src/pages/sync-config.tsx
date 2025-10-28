@@ -115,6 +115,39 @@ export default function SyncConfig() {
     },
   });
 
+  const deleteConfigMutation = useMutation({
+    mutationFn: async () => {
+      if (!syncConfig?.id) return;
+      const response = await apiRequest("DELETE", `/api/sync/config/${syncConfig.id}`);
+      return response;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sync/config"] });
+      toast({
+        title: "Configuration deleted",
+        description: "You can now set up a new sync configuration.",
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to delete configuration.",
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -251,15 +284,30 @@ export default function SyncConfig() {
                   </div>
                 </div>
 
-                <Button
-                  className="w-full"
-                  onClick={() => syncNowMutation.mutate()}
-                  disabled={syncNowMutation.isPending}
-                  data-testid="button-sync-now"
-                >
-                  <RefreshCw className={`w-4 h-4 mr-2 ${syncNowMutation.isPending ? 'animate-spin' : ''}`} />
-                  {syncNowMutation.isPending ? "Syncing..." : "Sync Now"}
-                </Button>
+                <div className="space-y-2">
+                  <Button
+                    className="w-full"
+                    onClick={() => syncNowMutation.mutate()}
+                    disabled={syncNowMutation.isPending}
+                    data-testid="button-sync-now"
+                  >
+                    <RefreshCw className={`w-4 h-4 mr-2 ${syncNowMutation.isPending ? 'animate-spin' : ''}`} />
+                    {syncNowMutation.isPending ? "Syncing..." : "Sync Now"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => {
+                      if (confirm("Are you sure you want to reconfigure? This will delete your current sync settings.")) {
+                        deleteConfigMutation.mutate();
+                      }
+                    }}
+                    disabled={deleteConfigMutation.isPending}
+                    data-testid="button-edit-config"
+                  >
+                    {deleteConfigMutation.isPending ? "Deleting..." : "Edit Configuration"}
+                  </Button>
+                </div>
               </div>
             )}
           </CardContent>

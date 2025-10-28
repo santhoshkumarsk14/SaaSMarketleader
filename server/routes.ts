@@ -115,6 +115,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.delete("/api/sync/config/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      await storage.deleteSyncConfig(req.params.id, userId);
+      res.json({ message: "Sync configuration deleted successfully" });
+    } catch (error) {
+      console.error("Error deleting sync config:", error);
+      res.status(500).json({ message: "Failed to delete sync configuration" });
+    }
+  });
+
   app.get("/api/sync/history", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;

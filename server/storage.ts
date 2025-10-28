@@ -39,6 +39,7 @@ export interface IStorage {
   getSyncConfig(userId: string): Promise<SyncConfig | undefined>;
   createSyncConfig(config: InsertSyncConfig): Promise<SyncConfig>;
   updateSyncConfig(id: string, userId: string, config: Partial<InsertSyncConfig>): Promise<SyncConfig>;
+  deleteSyncConfig(id: string, userId: string): Promise<void>;
   
   // Sync history operations
   getSyncHistory(userId: string): Promise<SyncHistory[]>;
@@ -126,6 +127,10 @@ export class DatabaseStorage implements IStorage {
       .where(eq(syncConfigs.id, id).and(eq(syncConfigs.userId, userId)))
       .returning();
     return config;
+  }
+
+  async deleteSyncConfig(id: string, userId: string): Promise<void> {
+    await db.delete(syncConfigs).where(eq(syncConfigs.id, id).and(eq(syncConfigs.userId, userId)));
   }
 
   // Sync history operations

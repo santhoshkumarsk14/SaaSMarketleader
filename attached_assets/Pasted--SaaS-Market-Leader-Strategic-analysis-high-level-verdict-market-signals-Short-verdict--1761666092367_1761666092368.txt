@@ -1,0 +1,752 @@
+# SaaS Market Leader — Strategic analysis (high-level verdict + market signals)
+
+Short verdict: **High-potential Micro-SaaS** if you focus on a razor-sharp MVP for local SMBs (India / SEA) that need **low-friction catalog + orders via WhatsApp + Instagram** and a frictionless Google-Sheets sync. The market is crowded at the top (Shopify ecosystem, established WhatsApp/Instagram integrators), but there’s a large underserved long tail of merchants who still use spreadsheets and WhatsApp/Instagram DMs for sales. Key win: make onboarding *stupid-simple* (Sheets → working catalog → payment link) and charge for reliability + automation, not just features. ([firework.com][1])
+
+Market signals that matter
+
+* Social commerce is mainstream and growing — Instagram/Facebook and other channels are central to merchant strategies. Platform-first shops, shoppable posts and direct messaging commerce are established routes to buyer conversion. ([firework.com][1])
+* WhatsApp Business API adoption in India is large and supported by many specialized BSPs — integrating via an Indian BSP or cloud API will be easier than trying to manage an enterprise reverse-engineered path. Expect multiple vendors and regional differences in features/pricing. ([Wasender][2])
+* Payment infrastructure: Dodo Payments positions itself for SaaS and payment links (Merchant-of-Record options). It can be a good choice for rapid global payment links, but verify fees, settlement, and KYC implications for your region. ([dodopayments.com][3])
+* Competitive landscape: many players provide partial solutions (catalog-only, analytics-only, or CRM-first). Your advantage is **Sheets-first onboarding + multi-channel auto sync + built-in order→payment flow**.
+
+Major go/no-go risks
+
+* **Platform friction & approvals**: Instagram Shopping/catalog updates may require product approvals and business verification—adds latency and potential churn on onboarding.
+* **WhatsApp template/message rules**: Template approval & business message limits limit spammy notifications — design for consent & templates.
+* **Rate limits and scaling**: Social APIs have strict rate limits; you must architect per-tenant throttling and batched updates.
+* **Payment/regulatory**: Dodo as MoR may simplify international payments but check tax/KYC implications for Indian merchants.
+* **Replit hosting for scale**: Replit is great for rapid prototyping but evaluate long-term cost/performance/security before committing for production.
+
+(References above to platform and payments context.) ([The Times of India][4])
+
+---
+
+# SaaS Marketer advice (concise bullets — what to sell, to whom, and how)
+
+1. Target customers: small merchants who sell via Instagram posts/DMs and WhatsApp (local stores, boutiques, kirana chains, micro-brands). Focus first on India + Singapore + UAE SMBs.
+2. Value props to emphasize in marketing:
+
+   * “Turn your Google Sheet into an Instagram + WhatsApp storefront in 5 minutes.”
+   * “Auto-sync inventory so you never oversell on Instagram/WhatsApp.”
+   * “Accept secure payment links with one click; no website needed.”
+3. Pricing strategy:
+
+   * Freemium: low-touch free tier (manual sync, 1 connection, 50 products) to get users in.
+   * Usage-based add-ons: extra sync frequency, number of SKUs, notification volumes, number of connected platforms, API access.
+   * SMB bundles: onboarding + template setup as a paid service (one-time) to reduce time-to-value.
+4. GTM channels:
+
+   * WhatsApp groups, Instagram creators, micro-influencers for merchant tech tips.
+   * Partnerships with local WhatsApp BSPs, regional commerce aggregators, and payment resellers (Dodo partners).
+   * Marketplaces & no-code communities (Subreddits, IndieHackers, Facebook groups, Telegram).
+5. Early growth levers:
+
+   * “One-click catalog import” campaigns showcasing dramatic time saved (video demo).
+   * Integrations marketplace — let BSPs and agencies resell white-label.
+6. Churn & retention:
+
+   * Focus onboarding on first sale via a payment link within 24 hours. Push templates for DMs and a “first order” email/WhatsApp flow.
+
+---
+
+# Senior Product Manager — compare your spec vs. marketer advice, then deliver a line-by-line, inch-by-inch **Complete Development Prompt** (actionable, unambiguous, developer-ready)
+
+Summary comparison (your spec vs. marketer advice)
+
+* You already have a very thorough technical and feature spec (great). The marketer wants hyper-focus on **time-to-first-sale** and a simple onboarding funnel. So **prioritize** exactly those features from your spec for MVP: Google Sheets OAuth + column mapping → create catalog → publish to WhatsApp (catalog) and Instagram (catalog) → generate Dodo payment link → detect order DM trigger → complete order flow. Everything else (analytics, advanced RLS policies, multi-variant templates, full rate-limit tiers) can be staged after the MVP.
+* Your stack choices (Next.js 14 + Supabase) are reasonable for an MVP. Reconsider Replit for production; plan for migration to Vercel or Fly/Render for scale. Marketer expects simple install + low cost — Supabase + Next.js supports that.
+
+Now the exhaustive, **inch-by-inch** development prompt. This is a single document: use it as a spec for engineering + devops + QA + PM. I will not skip words — I’ll cover endpoints, DB, CRONs, webhooks, token flows, RLS, monitoring, tests, and infra tasks.
+
+---
+
+# COMPLETE DEVELOPMENT PROMPT — SocialCommerce Suite (developer/PM handoff)
+
+> Use this doc as canonical build instructions. All steps are actionable. Where I call out `TODO` the implementer must replace with environment values. Follow the exact table and endpoint names.
+
+---
+
+## 0) Repo & branching
+
+* Repo name: `socialcommerce-suite`
+* Monorepo layout (recommended):
+
+  * `/apps/web` — Next.js 14 App Router (frontend + API routes + server actions)
+  * `/packages/shared` — TypeScript shared types/interfaces
+  * `/infra` — infra scripts (supabase migrations, nix/replit configs, terraform or Pulumi later)
+  * `/jobs` — background worker code (node ts)
+* Branching: `main`, `develop`, feature branches `feat/<area>/<short-desc>`, PRs required with tests.
+* CI: GitHub Actions — run lint, typecheck, unit tests, db:migrate simulation.
+
+---
+
+## 1) Environment variables (exact names)
+
+```
+# Supabase
+NEXT_PUBLIC_SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+SUPABASE_ANON_KEY=
+
+# OAuth & APIs
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_OAUTH_REDIRECT_URI=
+WHATSAPP_BSP_API_KEY=
+INSTAGRAM_GRAPH_APP_ID=
+INSTAGRAM_GRAPH_APP_SECRET=
+INSTAGRAM_OAUTH_REDIRECT_URI=
+DODO_API_KEY=
+DODO_WEBHOOK_SECRET=
+
+# Next / Hosting
+NEXT_PUBLIC_APP_URL=https://app.example.com
+NODE_ENV=development
+
+# Crypto / Encryption
+ENCRYPTION_MASTER_KEY= # 32+ bytes base64
+
+# Monitoring
+SENTRY_DSN=
+METRICS_PUSHGATEWAY_URL=
+
+# Jobs
+WORKER_CRON_SECRET=
+```
+
+---
+
+## 2) Database schema (Supabase / PostgreSQL) — exact table definitions (SQL)
+
+**Important**: enable Row Level Security (RLS) on all user-owned tables. Where `user_id` appears, it is `uuid` referencing `auth.users.id`.
+
+```sql
+-- users handled by Supabase Auth (auth.users)
+
+-- google_connections
+CREATE TABLE google_connections (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  spreadsheet_id text NOT NULL,
+  credentials_encrypted text NOT NULL,
+  scopes text[] NOT NULL,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+-- whatsapp_connections
+CREATE TABLE whatsapp_connections (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  business_id text,
+  waba_id text,
+  access_token_encrypted text NOT NULL,
+  provider text NOT NULL, -- e.g., 'aiSensy','360dialog'
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+-- instagram_connections
+CREATE TABLE instagram_connections (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  instagram_business_id text,
+  access_token_encrypted text NOT NULL,
+  page_id text, -- associated Facebook page id
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+-- sync_configs
+CREATE TABLE sync_configs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  google_sheet_id text NOT NULL,
+  sheet_name text,
+  sync_interval integer NOT NULL, -- seconds
+  field_mapping jsonb NOT NULL, -- {sheetColumn: productField}
+  is_active boolean DEFAULT true,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+-- products (single canonical product store)
+CREATE TABLE products (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  external_id text, -- id from sheet or merchant SKU
+  name text,
+  description text,
+  price numeric(12,2),
+  currency text DEFAULT 'INR',
+  images text[], -- storage urls
+  variants jsonb DEFAULT '[]'::jsonb,
+  stock integer DEFAULT 0,
+  platform_ids jsonb DEFAULT '{}'::jsonb, -- {whatsapp: id, instagram: id}
+  metadata jsonb DEFAULT '{}'::jsonb,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+-- sync_history
+CREATE TABLE sync_history (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sync_config_id uuid REFERENCES sync_configs(id) ON DELETE SET NULL,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  status text, -- 'success','partial','failed'
+  products_processed integer,
+  errors jsonb,
+  started_at timestamptz,
+  completed_at timestamptz
+);
+
+-- catalogs
+CREATE TABLE catalogs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  platform text NOT NULL, -- 'whatsapp' | 'instagram'
+  is_active boolean DEFAULT true,
+  settings jsonb DEFAULT '{}'::jsonb,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+-- orders
+CREATE TABLE orders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  customer_platform text NOT NULL, -- 'whatsapp' | 'instagram'
+  customer_id text,
+  product_items jsonb NOT NULL, -- [{product_id, quantity, price}]
+  status text DEFAULT 'pending', -- 'pending','paid','fulfilled','cancelled'
+  total numeric(12,2),
+  currency text DEFAULT 'INR',
+  dodo_payment_link text,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+-- restock_subscriptions
+CREATE TABLE restock_subscriptions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  product_id uuid REFERENCES products(id) ON DELETE CASCADE,
+  customer_platform text,
+  customer_id text,
+  created_at timestamptz DEFAULT now()
+);
+
+-- analytics_events
+CREATE TABLE analytics_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid REFERENCES auth.users(id),
+  event_type text NOT NULL,
+  platform text,
+  product_id uuid,
+  metadata jsonb DEFAULT '{}'::jsonb,
+  created_at timestamptz DEFAULT now()
+);
+
+-- subscriptions
+CREATE TABLE subscriptions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id),
+  plan_type text NOT NULL,
+  status text NOT NULL,
+  dodo_subscription_id text,
+  current_period_start timestamptz,
+  current_period_end timestamptz,
+  cancel_at_period_end boolean DEFAULT false,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+```
+
+**RLS**: For every table, enable RLS and add a policy: `allow select/insert/update/delete where auth.uid() = user_id`. For admin routes, use `service_role` key.
+
+---
+
+## 3) TypeScript interfaces (shared) — exact names and fields
+
+`/packages/shared/src/types.ts`
+
+```ts
+export type UUID = string;
+
+export interface Product {
+  id: UUID;
+  userId: UUID;
+  externalId?: string;
+  name: string;
+  description?: string;
+  price: number;
+  currency?: string;
+  images?: string[];
+  variants?: Record<string, any>[];
+  stock: number;
+  platformIds?: { whatsapp?: string; instagram?: string };
+  metadata?: Record<string, any>;
+}
+
+export interface SyncConfig {
+  id: UUID;
+  userId: UUID;
+  googleSheetId: string;
+  sheetName?: string;
+  syncInterval: number;
+  fieldMapping: Record<string, string>;
+  isActive: boolean;
+}
+```
+
+---
+
+## 4) Auth flows & onboarding (exact pages & server actions)
+
+Pages:
+
+* `/signup`: Email/Password + Google SSO via Supabase Auth. After successful sign-up -> redirect to `/onboarding`.
+* `/onboarding` (Server Action): Stepper:
+
+  1. Connect Google Sheets (OAuth): start Google OAuth for `https://www.googleapis.com/auth/spreadsheets.readonly` and `https://www.googleapis.com/auth/drive.readonly` (to list sheets). Store `credentials_encrypted`. Save spreadsheet id.
+  2. Simple “Map columns” wizard: show first 10 rows preview and allow mapping (sheetCol -> product name/price/stock/images/externalId).
+  3. Connect WhatsApp Business: prompt for BSP/API key and verify connection (test API call to `GET /v1/account` or provider-specific). Save encrypted token.
+  4. Connect Instagram Business: start Graph API OAuth with scopes: `instagram_basic`, `pages_show_list`, `pages_read_engagement`, `instagram_manage_insights`, `catalog_management` where applicable. Save encrypted token.
+  5. Create first Catalog: quick defaults and "publish" button.
+  6. Create sample product via mapping -> generate Dodo payment link for that sample product to test payment flow.
+* After onboarding, redirect to `/dashboard`.
+
+Server actions (Next.js App Router server actions) must call backend functions and write to Supabase via service role.
+
+---
+
+## 5) Google Sheets integration (exact steps & implementation details)
+
+* Use OAuth 2.0 with PKCE for the user flow. Store encrypted refresh token + access token. Scopes: `spreadsheets.readonly`, `drive.readonly`.
+* Implement `GET /api/google/sheets/:spreadsheetId/preview` that fetches first N rows and returns JSON with column headers.
+* Implement mapping UI that writes `sync_configs.field_mapping` JSON: e.g.
+
+```json
+{
+  "A": "external_id",
+  "B": "name",
+  "C": "description",
+  "D": "price",
+  "E": "stock",
+  "F": "images" 
+}
+```
+
+* Sync steps:
+
+  1. Fetch sheet rows using Google Sheets API values.get (batch).
+  2. For each row, transform per mapping to `Product` record.
+  3. Validation rules: `name` required, `price` numeric >= 0, `stock` integer >= 0.
+  4. Upsert into `products` by `(user_id, external_id)` or generate one if absent.
+  5. If `images` column contains URLs, download and upload to Supabase Storage or reference external URL.
+* Add manual sync endpoint: `POST /api/sync/manual` -> triggers job for a given `sync_config_id`.
+
+---
+
+## 6) Sync Engine & background jobs (implementation details)
+
+* Two components:
+
+  * Scheduler (cron): runs every minute, queries `sync_configs` with `is_active = true` and `next_run <= now()`, enqueues job.
+  * Worker: processes queue jobs. Node/TypeScript worker (BullMQ/Redis or Supabase Realtime + cron for simplicity).
+* Job responsibilities:
+
+  * Check subscription limits and rate limits.
+  * Pull sheet rows.
+  * Upsert products.
+  * Call platform APIs to update product catalog (batching per provider).
+  * Write `sync_history`.
+  * On errors: apply exponential backoff and store errors in `sync_history.errors`.
+* Respect per-tier `RATE_LIMITS` (implement per-user token bucket). If the bucket is exhausted, defer job.
+
+Exact worker pseudocode (class skeleton):
+
+```ts
+class SyncService {
+  async startSync(userId: string, configId: string) {
+    const sub = await getActiveSubscription(userId);
+    if (!sub?.isActive) throw new Error('Subscription required');
+    // fetch sheet rows
+    // transform + validate
+    // upsert products
+    // perform platform updates (batched)
+    // update sync_history
+  }
+  async scheduleSyncs() {
+    // run every minute; enqueue jobs with queue.add('sync', {userId, configId})
+  }
+}
+```
+
+---
+
+## 7) WhatsApp Business & Instagram integration (concrete API notes)
+
+WhatsApp:
+
+* Use a BSP (360dialog / AiSensy / Twilio / Meta Cloud) — implement an adapter layer `services/whatsapp/<provider>.ts`.
+* Required capabilities:
+
+  * Catalog media upload (images) — implement batch uploads, then `create products` endpoint per provider.
+  * Template registration/management for restock and order confirmation (templates are BSP/Meta managed).
+  * Incoming webhook handler: `POST /api/webhooks/whatsapp` to detect DMs containing order keywords. Use HMAC signature verification if BSP supports it.
+  * Outgoing messages: use provider templates for notifications.
+
+Instagram:
+
+* Use Instagram Graph API to manage product catalogs. Flow:
+
+  1. Merchant must have Facebook page + Catalog + Account-level approvals. Use `pages_manage_metadata`, `pages_read_engagement`, `instagram_basic`, `catalog_management`.
+  2. API endpoints: create/update product nodes in the catalog. Be ready for asynchronous approval flows.
+  3. Webhook `POST /api/webhooks/instagram` to get events if available.
+
+Important: Implement a `platform_adapter` interface:
+
+```ts
+interface PlatformAdapter {
+  uploadImage(userId: string, imageBuffer: Buffer): Promise<string> // returns platform media id
+  createOrUpdateProduct(userId: string, product: Product): Promise<{platformId: string}>
+  deleteProduct(userId: string, productId: string): Promise<void>
+  sendMessage(userId: string, to: string, templateId: string, params: any): Promise<void>
+}
+```
+
+---
+
+## 8) Order detection & payment flow (exact steps)
+
+* Order detection:
+
+  * Incoming DM webhook processed at `/api/webhooks/whatsapp` (or Instagram DM webhook).
+  * Parse message for keyword patterns (configurable by merchant): default `order`, `buy`, `purchase`, `qty:`.
+  * If a recognized SKU/external_id exists in message -> create a draft `orders` record with status `pending`.
+  * Generate Dodo payment link: `POST https://api.dodopayments.com/...` (use Dodo SDK). Save `dodo_payment_link` in `orders`.
+  * Send payment link back to customer via WhatsApp template (approved template for transactional messages).
+* Payment webhook:
+
+  * Implement `POST /api/webhooks/payments/dodo` to accept Dodo webhook events.
+  * Verify `DODO_WEBHOOK_SECRET` signature.
+  * On `payment.success` -> set order `status = 'paid'`, notify merchant via dashboard and via WhatsApp template; optionally create `fulfillment` event.
+  * On `payment.failed` -> send retry link, abandon after X failed attempts.
+
+Security: ensure webhook endpoints validate HMAC signatures and IP allowlists where provided.
+
+---
+
+## 9) Notifications & restock subsystem
+
+* Stock monitor runs after each sync or after order fulfillment updates:
+
+  * If `product.stock` transitions from `>0` to `0`, mark subscribers in `restock_subscriptions` and send out templates (rate-limited, batched).
+  * Provide `notification_queue` table to queue messages with `scheduled_for` for throttling.
+* Provide opt-out handling: accept unsubscribes from customers by scanning incoming messages like `STOP` and store in `opt_outs`.
+
+---
+
+## 10) Analytics & instrumentation
+
+* Track events in `analytics_events` table. Track at minimum:
+
+  * `sync_success`, `sync_failure`, `product_published`, `order_created`, `payment_success`, `notification_sent`.
+* Expose endpoints for `/api/analytics/summary?range=7d` for Dashboard.
+* Export metrics to Prometheus or pushgateway for `SYNC_SUCCESS_RATE`, `API_RESPONSE_TIME`, `USER_ENGAGEMENT`, and `REVENUE_METRICS`.
+* Integrate Sentry for error reporting.
+
+---
+
+## 11) Subscription management & billing (Dodo integration specifics)
+
+* Use Dodo to create checkout/payment links and to manage subscription webhooks. Implement flows:
+
+  1. Create checkout/session: `POST /api/billing/create-checkout` -> returns Dodo checkout URL (for one-time or subscription).
+  2. Webhook `POST /api/webhooks/dodo`:
+
+     * `payment.success` -> activate subscription, insert `subscriptions` row, set `status = active`.
+     * `payment.failed` -> mark `status = past_due`, email/WhatsApp customer to retry.
+     * `subscription.cancelled` -> set `cancel_at_period_end = true`.
+* Cron job `daily` – verify subscription expiry and downgrade if needed.
+* Add middleware `requireActiveSubscription` for protected server actions. Use Supabase JWT or session to verify user.
+
+---
+
+## 12) Security & encryption (exact methods)
+
+* Store all sensitive tokens encrypted with AES-GCM using `ENCRYPTION_MASTER_KEY` in server env. Provide helper `encrypt(value):string` and `decrypt(token):string`.
+* Use Supabase RLS policies: `CREATE POLICY "users can access own rows" ON products FOR ALL USING (user_id = auth.uid())`.
+* Access control:
+
+  * `Admin` role via Supabase `auth.roles` custom claim.
+  * Use service role for worker jobs only, rotate keys and store in secret manager.
+* CSRF & CORS: Next.js API routes protect against CSRF for browser-based forms; webhooks use HMAC.
+
+---
+
+## 13) Rate limiting & quotas (per plan)
+
+* Implement token bucket per user:
+
+  * On every platform API call, decrement tokens.
+  * Refresh tokens according to plan: Free (5 calls/min), Starter (15/min), Pro (60/min), Business (240/min).
+* Implement `syncsPerDay` check at job enqueue time and reject or queue for next day if exceeded.
+
+---
+
+## 14) Testing & QA (exact test types)
+
+* Unit tests for mappers (sheetRow -> Product), encryption, subscription middleware.
+* Integration tests for:
+
+  * Google Sheets mock with recorded responses.
+  * WhatsApp adapter stub (simulate webhook).
+  * Dodo webhook simulation.
+* End-to-end (E2E) tests:
+
+  * Run a "happy path" test: sign up -> connect Google -> map -> create product -> publish -> simulate DM -> create order -> payment webhook -> confirm order status.
+* Load testing:
+
+  * Simulate 100 concurrent syncs with batch size 1000 products; measure time and API errors.
+* Security testing:
+
+  * Penetration test for common web vulnerabilities; run OWASP ZAP.
+
+---
+
+## 15) Monitoring & SLOs
+
+* Uptime SLO: 99.9% for API. Alert if >2 min downtime.
+* Sync success rate SLO: 95% for scheduled syncs (excludes temporary platform outages).
+* Alerting:
+
+  * Slack + email for critical errors (Sentry integration).
+  * PagerDuty integration for production incidents.
+
+---
+
+## 16) Deployment & infra (exact steps)
+
+* Development: Replit optional for prototyping but plan to deploy to Vercel (frontend + Node server) + Supabase for DB + separate worker (Fly / Render / Railway) or serverless jobs (Supabase Edge Functions).
+* Build steps:
+
+  * `yarn install`
+  * `yarn build` runs `next build`
+  * Deploy Next on Vercel: set env variables in Vercel.
+  * Deploy worker to Fly/Render: set env variables and schedule `scheduleSyncs()` via cron.
+* Supabase: run `supabase db push` (or `pg` migrations) to apply schema.
+* Secrets: use secret manager (Vercel secrets / Fly secrets), never commit `.env`.
+
+Replit specifics (if prototyping):
+
+* Keep `.replit` run = `npm run dev`
+* Use `replit.nix` as you listed — but move to production-grade hosting quickly.
+
+---
+
+## 17) UX specifics (must be followed for onboarding flow)
+
+* Use an onboarding progress bar: 6 steps: Account → Connect Google → Map Columns → Connect WhatsApp → Connect Instagram → Test Product & Payment.
+* For mapping wizard: show live preview of first 10 rows; highlight mapping errors in red with helper tips (e.g., "price column contains non-numeric values").
+* For catalog preview: show platform-specific preview mockups (Instagram card and WhatsApp message preview).
+* For order DM detection: show merchant a live “test order” experience in dashboard (simulate a customer sending `I want 2 of SKU-123`).
+
+---
+
+## 18) Admin dashboard & support tools
+
+* Admin UI for support agents: impersonate user (audit logs mandatory), view sync_history, re-run failed syncs, revoke tokens, export logs.
+* Audit logs: `audit_events` table with `user_id, actor_id, event, metadata, created_at`.
+
+---
+
+## 19) Data migration & backfill
+
+* Provide a script `scripts/backfill_products_from_sheet.ts` that uses service role keys to pull old sheets and populate `products` with `created_at` from the sheet if present.
+* Provide `scripts/migrate_platform_ids.ts` for re-syncs.
+
+---
+
+## 20) Post-MVP roadmap (prioritized)
+
+**MVP (weeks 0–8)** — razor-focus:
+
+1. Auth + basic onboarding.
+2. Google Sheets OAuth, mapping, manual sync.
+3. Supabase products table + upsert.
+4. WhatsApp BSP adapter: publish to WhatsApp catalog + incoming webhook order detection.
+5. Dodo payment link generation + webhook handling.
+6. Basic Dashboard (products, orders), manual sync trigger.
+7. Tests + production deploy (Vercel/Render + Supabase).
+
+**v1 (weeks 8–16)**:
+
+1. Instagram Graph product sync (catalog & previews).
+2. Auto-sync scheduler and worker with rate limiting.
+3. Restock subscriptions + notification queue + templates.
+4. Basic analytics + CSV export.
+5. Subscription billing + Dodo recurring.
+
+**v2 (weeks 16–28)**:
+
+1. Advanced analytics & platform comparison charts.
+2. Bulk operations + templates + multi-user team support.
+3. Webhooks marketplace (Zapier-like triggers).
+4. Multi-region hosting, enterprise SLA.
+
+---
+
+## 21) Sample API endpoints (explicit paths + verbs + request/response)
+
+**Authentication**
+
+* `POST /api/auth/signup` — body: `{email,password}` -> returns session cookie.
+* `GET /api/auth/google/oauth` — redirect to Google.
+* `GET /api/auth/google/callback` — server action.
+
+**Connections**
+
+* `POST /api/connections/google` — body: `{spreadsheetId}` -> stores connection.
+* `GET /api/connections/google/:id/preview` — returns first rows.
+* `POST /api/connections/whatsapp` — body: `{provider, apiKey}` -> validate and store.
+* `POST /api/connections/instagram` — redirect to Instagram OAuth.
+
+**Sync**
+
+* `POST /api/sync/manual` — body: `{syncConfigId}` -> 202 Accepted.
+* `GET /api/sync/history/:userId` — returns sync_history.
+
+**Products**
+
+* `GET /api/products` — list (paginated).
+* `POST /api/products` — create.
+* `PUT /api/products/:id` — update.
+
+**Orders**
+
+* `GET /api/orders` — list.
+* `POST /api/orders` — create (internal).
+* `POST /api/webhooks/dodo` — payment events (webhook).
+
+**Webhooks**
+
+* `POST /api/webhooks/whatsapp` — incoming messages.
+* `POST /api/webhooks/instagram` — incoming messages.
+
+---
+
+## 22) Dev tasks, acceptance criteria & Definition of Done (DoD)
+
+For each feature, include DoD:
+
+* Unit tests > 80% coverage for critical modules (mappers, enc/dec)
+* Integration tests for external adapter mocked.
+* Documentation for env variables and run steps.
+* Security review & Sentry integration.
+* Performance perf test for sync on 1000 products.
+
+Example task: "Implement Sheets preview endpoint"
+
+* Dev: create `GET /api/google/sheets/:id/preview` that uses stored Google credentials to fetch and return first 20 rows.
+* Tests: mock Google API — return sample rows; assert mapping UI receives expected keys.
+* DoD: endpoint returns JSON, errors handled, logs stored.
+
+---
+
+## 23) UX copy examples (exact wording) — use in onboarding & marketing banners
+
+* Landing hero: “From sheet to sale — sync your Google Sheet to Instagram & WhatsApp, accept secure payment links, and never oversell again.”
+* Onboarding step CTA: “Connect Google Sheet — show me my rows”
+* Payment message template to customer: “Thanks for your order! Pay securely here: {payment_link}. Reply ‘PAID’ after payment to confirm.”
+
+---
+
+## 24) Compliance & legal (quick list)
+
+* Privacy policy: explain token handling, data storage, third-party API usage (Google, Meta, Dodo).
+* WhatsApp template compliance: get merchant consent to contact customers via templates.
+* Data residency: if required, choose Supabase region appropriately for merchant region.
+
+---
+
+## 25) Metrics to track (KPIs)
+
+* Activation: % users who complete onboarding and publish first product within 24h.
+* Time to first order (target < 48h).
+* Sync success rate (target > 95%).
+* MRR & churn.
+* Average orders per merchant per month.
+
+---
+
+## 26) Sample SQL migration file name & seed data
+
+* `migrations/001_create_core_tables.sql` (as above)
+* Seed script: `seeds/seed_demo_user.sql` with a demo user and sample sheet mapping.
+
+---
+
+## 27) Postman / OpenAPI contract (brief)
+
+* Provide an OpenAPI 3.0 spec for all endpoints in `/openapi.yaml`. Each endpoint must specify request/response schema and security scheme (Bearer Supabase JWT or cookie).
+
+---
+
+## 28) Security checklist before launch
+
+* Rotate keys, enforce HTTPS everywhere, secure cookies, CSP header, rate limit webhooks, validate HMAC signatures for all webhooks, RLS enabled on all tables, secrets in vault.
+
+---
+
+## 29) Operational runbook (short)
+
+* Incident: if WhatsApp API 5xx spike >5% calls, pause non-critical sync jobs and notify ops via Slack, escalate to BSP.
+* Payment failure window: retry payment webhook processing up to 3 times, then notify merchant.
+
+---
+
+## 30) Go-to-market micro-plan (first 90 days)
+
+1. Day 0–14: Beta signups via WhatsApp groups + 10 pilot merchants (free support).
+2. Day 15–45: Onboard 50 sellers with 24h setup offer; collect success stories.
+3. Day 45–90: Launch paid Starter plan; run targeted IG ads to merchants + partner with 2 BSPs.
+
+---
+
+# Final immediate action items (what to build first — prioritized list)
+
+1. Implement database schema + RLS migrations. (High)
+2. Auth + Sign-up + Supabase integration. (High)
+3. Google OAuth + Sheet preview + mapping UI. (High)
+4. Basic products table + upsert logic. (High)
+5. WhatsApp BSP adapter (one provider) + webhook inbound parsing + create catalog. (High)
+6. Dodo payment link create & webhook handler. (High)
+7. Manual sync endpoint + simple dashboard to show product + order. (High)
+8. Add tests and deploy to a staging environment. (High)
+
+---
+
+# Citations (supporting market statements)
+
+* Social commerce platforms landscape and trends. ([firework.com][1])
+* Dodo Payments offers SaaS-friendly payment links and MoR features; good fit for quick payment link flows. ([dodopayments.com][3])
+* WhatsApp Business API adoption in India & list of BSPs and providers—use a BSP to reduce friction. ([Wasender][2])
+* Recent product/AI moves expanding WhatsApp-first solutions for SMBs (context on competition & opportunity). ([The Times of India][4])
+
+---
+
+If you want, I can now:
+
+* Convert the database schema into runnable Supabase migration files.
+* Generate the OpenAPI spec skeleton for the endpoints above.
+* Produce a one-page investor / partner pitch with the MVP scope and GTM metrics.
+
+Which of those three (migrations, OpenAPI, pitch) would you like **first**, and I’ll output it immediately in full?
+
+[1]: https://firework.com/blog/social-commerce-platforms?utm_source=chatgpt.com "The 16 Best Social Commerce Platforms to Sell More in 2025"
+[2]: https://wasender.com/blog/best-whatsapp-api-providers-in-india/?utm_source=chatgpt.com "14 Best WhatsApp API Providers in India- 2025"
+[3]: https://dodopayments.com/?utm_source=chatgpt.com "Dodo Payments"
+[4]: https://timesofindia.indiatimes.com/technology/tech-news/haptik-launches-ai-for-all-to-bring-enterprise-grade-ai-agents-to-smbs/articleshow/123671151.cms?utm_source=chatgpt.com "Haptik launches 'AI for All' to bring enterprise-grade AI Agents to SMBs"

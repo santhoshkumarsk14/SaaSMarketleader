@@ -57,6 +57,8 @@ export interface IStorage {
   
   // Platform connections
   getPlatformConnections(userId: string): Promise<PlatformConnection[]>;
+  upsertPlatformConnection(connection: any): Promise<PlatformConnection>;
+  deletePlatformConnection(userId: string, platform: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -189,6 +191,28 @@ export class DatabaseStorage implements IStorage {
   // Platform connections
   async getPlatformConnections(userId: string): Promise<PlatformConnection[]> {
     return await db.select().from(platformConnections).where(eq(platformConnections.userId, userId));
+  }
+
+  async upsertPlatformConnection(connectionData: any): Promise<PlatformConnection> {
+    const [connection] = await db
+      .insert(platformConnections)
+      .values(connectionData)
+      .onConflictDoUpdate({
+        target: [platformConnections.userId, platformConnections.platform],
+        set: {
+          isConnected: connectionData.isConnected,
+          settings: connectionData.settings,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return connection;
+  }
+
+  async deletePlatformConnection(userId: string, platform: string): Promise<void> {
+    await db
+      .delete(platformConnections)
+      .where(eq(platformConnections.userId, userId).and(eq(platformConnections.platform, platform)));
   }
 }
 

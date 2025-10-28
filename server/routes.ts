@@ -256,6 +256,75 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Platform connections routes
+  app.get("/api/connections", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const connections = await storage.getPlatformConnections(userId);
+      res.json(connections);
+    } catch (error) {
+      console.error("Error fetching connections:", error);
+      res.status(500).json({ message: "Failed to fetch connections" });
+    }
+  });
+
+  app.post("/api/connections/whatsapp", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { accessToken, businessId } = req.body;
+      
+      const connection = await storage.upsertPlatformConnection({
+        userId,
+        platform: 'whatsapp',
+        isConnected: true,
+        settings: {
+          businessId,
+          accessToken: accessToken, // In production, encrypt this
+        },
+      });
+      
+      res.json(connection);
+    } catch (error: any) {
+      console.error("Error connecting WhatsApp:", error);
+      res.status(500).json({ message: error.message || "Failed to connect WhatsApp" });
+    }
+  });
+
+  app.post("/api/connections/instagram", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { accessToken, businessId } = req.body;
+      
+      const connection = await storage.upsertPlatformConnection({
+        userId,
+        platform: 'instagram',
+        isConnected: true,
+        settings: {
+          businessId,
+          accessToken: accessToken, // In production, encrypt this
+        },
+      });
+      
+      res.json(connection);
+    } catch (error: any) {
+      console.error("Error connecting Instagram:", error);
+      res.status(500).json({ message: error.message || "Failed to connect Instagram" });
+    }
+  });
+
+  app.delete("/api/connections/:platform", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { platform } = req.params;
+      
+      await storage.deletePlatformConnection(userId, platform);
+      res.json({ message: "Platform disconnected successfully" });
+    } catch (error) {
+      console.error("Error disconnecting platform:", error);
+      res.status(500).json({ message: "Failed to disconnect platform" });
+    }
+  });
+
   // Stripe payment link creation
   app.post("/api/payment/create-link", isAuthenticated, async (req: any, res) => {
     try {

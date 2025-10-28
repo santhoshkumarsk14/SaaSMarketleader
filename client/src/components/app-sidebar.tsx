@@ -1,4 +1,4 @@
-import { LayoutDashboard, Package, ShoppingCart, RefreshCw, LogOut } from "lucide-react";
+import { LayoutDashboard, Package, ShoppingCart, RefreshCw, Plug, LogOut } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import {
   Sidebar,
@@ -29,6 +29,11 @@ const menuItems = [
     title: "Orders",
     url: "/orders",
     icon: ShoppingCart,
+  },
+  {
+    title: "Connections",
+    url: "/connections",
+    icon: Plug,
   },
   {
     title: "Google Sheets Sync",

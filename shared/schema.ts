@@ -159,7 +159,9 @@ export const platformConnections = pgTable("platform_connections", {
   settings: jsonb("settings").default(sql`'{}'::jsonb`),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
-});
+}, (table) => ({
+  userPlatformUnique: index("user_platform_idx").on(table.userId, table.platform),
+}));
 
 export type PlatformConnection = typeof platformConnections.$inferSelect;
 

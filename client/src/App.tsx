@@ -12,6 +12,7 @@ import Dashboard from "@/pages/dashboard";
 import Products from "@/pages/products";
 import Orders from "@/pages/orders";
 import SyncConfig from "@/pages/sync-config";
+import Connections from "@/pages/connections";
 
 function Router() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -37,6 +38,7 @@ function Router() {
           <Route path="/products" component={Products} />
           <Route path="/orders" component={Orders} />
           <Route path="/sync" component={SyncConfig} />
+          <Route path="/connections" component={Connections} />
           <Route path="/:rest*" component={NotFound} />
         </>
       )}
